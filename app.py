@@ -38,7 +38,7 @@ if DB_URL.startswith('postgres://'):
 # SQLAlchemy 2.1 defaults to psycopg 3; this release installs psycopg2.
 if DB_URL.startswith('postgresql://'):
     DB_URL = 'postgresql+psycopg2://' + DB_URL[len('postgresql://'):]
-VERSION = '3.4.0'
+VERSION = '3.5.0'
 BUSINESS_TZ = ZoneInfo(os.environ.get('LOGISTIK_TIMEZONE', 'Europe/Moscow'))
 
 def business_today():
@@ -556,10 +556,11 @@ def forbidden(msg='Недостаточно прав'):
 def invalid(msg='Недопустимое действие', code=409):
     raise HTTPException(status_code=code, detail=msg)
 
-def audit(db: Session, actor: User, shipment: Shipment, action: str, details: str = ''):
+def audit(db: Session, actor: User, shipment: Shipment, action: str, details: str = '', *, notify=True):
     shipment.revision=(shipment.revision or 0)+1
     db.add(Audit(org_id=actor.org_id, actor_id=actor.id, shipment_id=shipment.id, action=action, details=details))
-    notify_shipment_action(db,actor,shipment,action)
+    if notify:
+        notify_shipment_action(db,actor,shipment,action)
 
 def note_user(db:Session, user_id:int, shipment_id:int|None, kind:str, title:str, msg:str):
     if not user_id: return
@@ -813,9 +814,16 @@ def sanitize_for_role(item:dict, role:str, *, external:bool=False, assigned:bool
                     pickupCompany=item['pickupCompany'] if (assigned or known_parties) else '',shipperName=item['shipperName'] if (assigned or known_parties) else '',pickupContact=item['pickupContact'] if assigned else '',tariffSource='',publicExternal=False)
     return item
 
+def offer_version(offer, shipment):
+    values=(offer.id,offer.status,offer.price,offer.pickup_date,offer.pickup_time,offer.delivery_day,
+            offer.end_date,offer.driver_id,offer.vehicle_id,offer.slot_version,offer.carrier_ack,
+            offer.driver_ack,shipment.terms_version,shipment.revision)
+    return sha_token('|'.join(map(str,values)))[:24]
+
 def offer_dict(o: Offer, db: Session):
     vehicle=db.get(Vehicle,o.vehicle_id)
-    return {'tractor':vehicle.tractor,'trailer':vehicle.trailer,'slotVersion':o.slot_version,
+    shipment=db.get(Shipment,o.shipment_id)
+    return {'offerVersion':offer_version(o,shipment),'tractor':vehicle.tractor,'trailer':vehicle.trailer,'slotVersion':o.slot_version,
             'carrierAck':o.carrier_ack,'driverAck':o.driver_ack,'driverConnected':bool(db.get(Driver,o.driver_id).user_id),
             'id':f'Q-{o.id}','orderId':db.get(Shipment,o.shipment_id).ref,
             'carrier':db.get(Organization,o.carrier_id).name,'carrierId':o.carrier_id,
@@ -832,6 +840,8 @@ def get_state(user=Depends(user_session)):
 
 def dashboard_state(user,period=None):
     with SessionLocal() as db:
+        history_only=set()
+        carrier_received={}
         if user['role']=='shipper':
             shipments=db.scalars(select(Shipment).where(Shipment.shipper_id==user['org_id']).order_by(func.coalesce(Shipment.slot_day,Shipment.pickup_date),Shipment.id)).all()
             visible_ids=[s.id for s in shipments]
@@ -856,7 +866,13 @@ def dashboard_state(user,period=None):
                 DispatchRecipient.carrier_id==user['org_id'],DispatchRecipient.declined.is_(False),
                 Shipment.shipper_id.in_(ships),Shipment.hazardous.is_(True),Shipment.search_launched.is_(False),Shipment.status=='search')).all()
             shipments=list({s.id:s for s in [*shipments,*review_orders]}.values())
-            offers=db.scalars(select(Offer).where(Offer.carrier_id==user['org_id'])).all()
+            offers=db.scalars(select(Offer).where(Offer.carrier_id==user['org_id']).order_by(Offer.id)).all()
+            carrier_received={r.shipment_id:r for r in db.scalars(select(DispatchRecipient).where(
+                DispatchRecipient.carrier_id==user['org_id']))}
+            history_only=({q.shipment_id for q in offers} |
+                {r.shipment_id for r in carrier_received.values() if r.declined or r.review_seen}) - {s.id for s in shipments}
+            if history_only:
+                shipments.extend(db.scalars(select(Shipment).where(Shipment.id.in_(history_only))).all())
             drivers=carrier_drivers(db,user['org_id'])
             vehicles=db.scalars(select(Vehicle).where(Vehicle.org_id==user['org_id'])).all()
         elif user['role']=='driver':
@@ -892,7 +908,8 @@ def dashboard_state(user,period=None):
                 if active_proposal(db,proposal):
                     actor=db.get(User,proposal.actor_id)
                     proposals.setdefault(proposal.shipment_id,[]).append(dict(id=proposal.id,day=proposal.day.isoformat(),
-                        time=proposal.time,carrierId=proposal.carrier_id,role=actor.role,name=actor.name,offerId=proposal.offer_id))
+                        time=proposal.time,carrierId=proposal.carrier_id,role=actor.role,name=actor.name,offerId=proposal.offer_id,
+                        offerWindow=is_offer_window(db,proposal,db.get(Offer,proposal.offer_id)) if proposal.offer_id else False))
         from board_orders import edit_scope, price_fields
         result=[]
         for s in shipments:
@@ -903,18 +920,26 @@ def dashboard_state(user,period=None):
                     shipperName=manual.customer,carrier=db.get(Organization,manual.carrier_id).name,driver=db.get(Driver,manual.driver_id).name,
                     car=db.get(Vehicle,manual.vehicle_id).label)
             carrier_assigned=(s.selected_offer_id and db.get(Offer,s.selected_offer_id).carrier_id==user['org_id']) if user['role']=='carrier' else False
-            if user['role']=='carrier' and not allowed(db,s,user['org_id']) and not carrier_assigned and not manual:
+            if s.id in history_only:
+                item=sanitize_for_role(item,'carrier',external=True)
+                # Show the original request and the carrier's own offer, never a competing crew or awarded slot.
+                item.update(date=s.pickup_date.isoformat(),time=s.pickup_time,unload=s.unload_date.isoformat(),
+                    historyOnly=True)
+                item.pop('terms',None)
+            elif user['role']=='carrier' and not allowed(db,s,user['org_id']) and not carrier_assigned and not manual:
                 item=sanitize_for_role(item,'carrier',external=True)
             elif user['role']=='driver':
                 assigned=(manual and manual.status in ('selected','completed')) or any(o.shipment_id==s.id and o.status=='selected' for o in offers)
                 known_parties=bool(manual) or any(o.shipment_id==s.id and allowed(db,s,o.carrier_id) for o in offers)
                 item=sanitize_for_role(item,'driver',assigned=assigned,known_parties=known_parties)
-            item['canEdit']=edit_scope(db,s,user)
+            item['canEdit']=s.id not in history_only and edit_scope(db,s,user)
             if item['canEdit']:
                 item.update(price_fields(s,db))
-            item['slotProposals']=proposals.get(s.id,[])
+            item['slotProposals']=[] if s.id in history_only else proposals.get(s.id,[])
             if user['role']=='carrier':
-                item['addressed']=db.get(DispatchRecipient,(s.id,user['org_id'])) is not None
+                recipient=carrier_received.get(s.id)
+                item.update(addressed=recipient is not None,declinedIncoming=bool(recipient and recipient.declined),
+                    reviewSeen=bool(recipient and recipient.review_seen))
             if s.hazardous:
                 item['reviewOnly']=bool(dispatch_targets(db,s.id)) and not s.search_launched
             if user['role']=='shipper':
@@ -1151,10 +1176,19 @@ def active_proposal(db, proposal):
         return db.get(Offer,shipment.selected_offer_id).carrier_id==proposal.carrier_id
     return shipment.search_launched and (can_receive(db,shipment,proposal.carrier_id) or public_visible(db,shipment,proposal.carrier_id))
 
+def is_offer_window(db,proposal,offer):
+    return bool(offer and offer.status=='driver_ok' and proposal.new_unload is None
+        and (proposal.day,proposal.time)==(offer.pickup_date,offer.pickup_time)
+        and db.get(User,proposal.actor_id).role=='carrier')
+
+def pending_offer_slots(db,shipment,offer):
+    proposals=db.scalars(select(SlotProposal).where(
+        SlotProposal.shipment_id==shipment.id,SlotProposal.carrier_id==offer.carrier_id,
+        SlotProposal.status=='pending',(SlotProposal.offer_id.is_(None)) | (SlotProposal.offer_id==offer.id)))
+    return [proposal for proposal in proposals if active_proposal(db,proposal)]
+
 def open_dispute(db,s,q):
-    proposals=db.scalars(select(SlotProposal).where(SlotProposal.shipment_id==s.id,SlotProposal.carrier_id==q.carrier_id,
-        SlotProposal.status=='pending',(SlotProposal.offer_id.is_(None)) | (SlotProposal.offer_id==q.id)))
-    return any(active_proposal(db,p) for p in proposals)
+    return bool(pending_offer_slots(db,s,q))
 
 def save_proposal(db,s,actor,carrier_id,offer,day,time):
     previous=db.scalars(select(SlotProposal).where(SlotProposal.shipment_id==s.id,
@@ -1383,6 +1417,7 @@ class CreateOffer(BaseModel):
     delivery_day:date | None = None
     price:int=Field(ge=1000,le=50_000_000)
     accept_terms: bool = False
+    expected_offer: str | None = Field(default=None, max_length=24)
 
 
 def intersects(a1:date,a2:date,b1:date,b2:date):
@@ -1413,6 +1448,13 @@ def conflicts(db:Session, driver_id:int, vehicle_id:int, start:date, end:date,
 
 @app.post('/api/offers',status_code=201)
 def create_offer(payload:CreateOffer,request:Request,user=Depends(user_session)):
+    return submit_offer(payload,request,user)
+
+@app.put('/api/offers/{offer_id}')
+def revise_offer(offer_id:int,payload:CreateOffer,request:Request,user=Depends(user_session)):
+    return submit_offer(payload,request,user,offer_id)
+
+def submit_offer(payload,request,user,replace_id=None):
     protect_csrf(request,user['csrf'])
     if user['role']!='carrier':forbidden()
     with db_write() as db:
@@ -1422,7 +1464,11 @@ def create_offer(payload:CreateOffer,request:Request,user=Depends(user_session))
         if not s.search_launched:invalid('Заказчик ещё не запустил поиск машины')
         if not payload.accept_terms or not s.terms.strip(): invalid('Необходимо согласие с требованиями заказчика',422)
         existing=db.scalar(select(Offer).where(Offer.shipment_id==s.id,Offer.carrier_id==user['org_id'],Offer.status.in_(['waiting_driver','driver_ok','selected'])))
-        if existing:invalid('Ваша организация уже подала предложение по заявке')
+        if replace_id is not None:
+            if not existing or existing.id!=replace_id or payload.expected_offer!=offer_version(existing,s):
+                invalid('Предложение изменилось. Откройте заявку заново.')
+        elif existing:
+            invalid('Ваша организация уже подала предложение по заявке')
         d=db.get(Driver,payload.driver_id);v=db.get(Vehicle,payload.vehicle_id)
         if not d or not v or not carrier_has_driver(db,user['org_id'],d) or v.org_id!=user['org_id']:forbidden('Чужой водитель или автомобиль')
         driver_account=db.get(User,d.user_id) if d.user_id else None
@@ -1430,23 +1476,40 @@ def create_offer(payload:CreateOffer,request:Request,user=Depends(user_session))
         if v.kind!=s.vehicle_kind or v.capacity<s.tons:invalid('Тип или грузоподъёмность транспорта не соответствуют заявке')
         if payload.end_date<payload.day:invalid('Конец рейса раньше начала',422)
         if payload.day < business_today():invalid('Дата подачи не может быть в прошлом',422)
-        if payload.end_date<s.unload_date:invalid('Окончание занятости не может быть раньше плановой выгрузки',422)
-        if conflicts(db,d.id,v.id,payload.day,payload.end_date,include_driver_accepted=True):invalid('Автомобиль или водитель заняты либо зарезервированы в указанный период')
+        if conflicts(db,d.id,v.id,payload.day,payload.end_date,
+                     exclude_shipment=s.id if existing else None,include_driver_accepted=True):invalid('Автомобиль или водитель заняты либо зарезервированы в указанный период')
         delivery_day=payload.delivery_day or max(s.unload_date,payload.day)
         if not payload.day<=delivery_day<=payload.end_date:
             invalid('Дата выгрузки должна попадать в период рейса',422)
+        old_proposals=select(SlotProposal).where(SlotProposal.shipment_id==s.id,
+            SlotProposal.carrier_id==user['org_id'],SlotProposal.status=='pending')
+        for old in db.scalars(old_proposals):
+            if existing and old.offer_id==existing.id:
+                old.status='superseded'
+            elif db.get(User,old.actor_id).role=='carrier' and (
+                    old.actor_id!=user['id'] or (old.day,old.time)!=(payload.day,payload.pickup)
+                    or (payload.day,payload.pickup)==official_slot(s)):
+                old.status='superseded'
+        if existing:
+            existing.status='superseded'
         q=Offer(shipment_id=s.id,carrier_id=user['org_id'],driver_id=d.id,vehicle_id=v.id,price=payload.price,delivery_day=delivery_day,
                 pickup_date=payload.day,pickup_time=payload.pickup,end_date=payload.end_date,status='waiting_driver',
                 terms_accepted=True,accepted_terms_version=s.terms_version)
         db.add(q);db.flush()
         if (q.pickup_date,q.pickup_time)!=official_slot(s):
             save_proposal(db,s,db.get(User,user['id']),q.carrier_id,q,q.pickup_date,q.pickup_time)
-        audit(db,db.get(User,user['id']),s,'offer_created',f'offer={q.id}')
-        if d.user_id:note_user(db,d.user_id,s.id,'crew_reserved','Рейс в вашем графике',f'{s.ref} · Подал перевозчик. Подтверждение не требуется.')
         q.status='driver_ok';s.status='choice'
-        db.flush()
-        note_org(db,s.shipper_id,'shipper',s.id,'offer_ready','Перевозчик подтвердил готовность',
-                 f'{s.ref} · {d.name} · {v.label}. Подтвердите перевозку в карточке.')
+        audit(db,db.get(User,user['id']),s,'offer_revised' if existing else 'offer_created',f'offer={q.id}',notify=False)
+        if existing and existing.driver_id!=d.id:
+            old_driver=db.get(Driver,existing.driver_id)
+            if old_driver.user_id:
+                note_user(db,old_driver.user_id,s.id,'offer_withdrawn','Резерв снят',f'{s.ref} · Перевозчик заменил экипаж')
+        if d.user_id:
+            note_user(db,d.user_id,s.id,'crew_reserved','Рейс в резерве',f'{s.ref} · Ожидается решение заказчика.')
+        note_org(db,q.carrier_id,'carrier',s.id,'offer_created','Предложение отправлено',
+                 f'{s.ref} · Ожидается ответ заказчика.')
+        note_org(db,s.shipper_id,'shipper',s.id,'offer_ready','Предложение перевозчика на согласовании',
+                 f'{s.ref} · Откройте заявку, чтобы подтвердить или отклонить условия.')
         result=offer_dict(q,db)
     return result
 
@@ -1519,7 +1582,8 @@ def driver_response(offer_id:int,accepted:bool,request:Request,user=Depends(user
     return {'ok':True}
 
 @app.post('/api/offers/{offer_id}/accept')
-def accept_offer(offer_id:int,request:Request,accept_proposed_date:bool=False,user=Depends(user_session)):
+def accept_offer(offer_id:int,request:Request,accept_proposed_date:bool=False,
+                 expected_offer:str|None=None,user=Depends(user_session)):
     protect_csrf(request,user['csrf'])
     if user['role']!='shipper':forbidden()
     with db_write() as db:
@@ -1527,15 +1591,20 @@ def accept_offer(offer_id:int,request:Request,accept_proposed_date:bool=False,us
         if not q:raise HTTPException(404,detail='Предложение не найдено')
         s=db.get(Shipment,q.shipment_id)
         if s.shipper_id!=user['org_id']:forbidden()
+        if expected_offer is not None and expected_offer!=offer_version(q,s):
+            invalid('Условия изменились. Откройте предложение заново.')
         if accept_proposed_date and q.status=='driver_ok' and s.selected_offer_id is None:
-            proposal=db.scalar(select(SlotProposal).where(SlotProposal.offer_id==q.id,SlotProposal.status=='pending',
-                SlotProposal.day==q.pickup_date,SlotProposal.time==q.pickup_time,SlotProposal.carrier_id==q.carrier_id))
-            if proposal and active_proposal(db,proposal):
+            proposals=pending_offer_slots(db,s,q)
+            if any(not is_offer_window(db,p,q) for p in proposals):
+                invalid('Сначала рассмотрите отдельный запрос на перенос подачи')
+            if proposals or (q.pickup_date,q.pickup_time)!=official_slot(s):
                 s.slot_day,s.slot_time=q.pickup_date,q.pickup_time
-                proposal.status='approved'
-                db.execute(update(SlotProposal).where(SlotProposal.shipment_id==s.id,SlotProposal.status=='pending',
-                    SlotProposal.id!=proposal.id).values(status='superseded'))
+                for proposal in proposals:
+                    proposal.status='approved'
+                db.flush()
         result=assign_offer(db,q,s,db.get(User,user['id']),'assigned')
+        db.execute(update(SlotProposal).where(SlotProposal.shipment_id==s.id,
+            SlotProposal.status=='pending').values(status='superseded'))
     return result
 
 
@@ -1560,7 +1629,7 @@ def withdraw_offer(offer_id:int, request:Request, user=Depends(user_session)):
     return {'ok':True}
 
 @app.post('/api/offers/{offer_id}/reject')
-def reject_offer(offer_id:int, request:Request, user=Depends(user_session)):
+def reject_offer(offer_id:int, request:Request, expected_offer:str|None=None, user=Depends(user_session)):
     protect_csrf(request,user['csrf'])
     if user['role']!='shipper': forbidden()
     with db_write() as db:
@@ -1568,13 +1637,17 @@ def reject_offer(offer_id:int, request:Request, user=Depends(user_session)):
         if not q: raise HTTPException(404,detail='Предложение не найдено')
         s=db.get(Shipment,q.shipment_id)
         if s.shipper_id!=user['org_id']: forbidden()
+        if expected_offer is not None and expected_offer!=offer_version(q,s):
+            invalid('Условия изменились. Откройте предложение заново.')
         if q.status not in ('waiting_driver','driver_ok') or s.selected_offer_id == q.id:
             invalid('Это предложение уже закрыто')
         q.status='rejected'
         if s.status=='choice' and not db.scalar(select(Offer.id).where(
             Offer.shipment_id==s.id,Offer.id!=q.id,Offer.status=='driver_ok')):
             s.status='search'
-        audit(db,db.get(User,user['id']),s,'offer_rejected',f'offer={q.id}')
+        audit(db,db.get(User,user['id']),s,'offer_rejected',f'offer={q.id}',notify=False)
+        note_org(db,s.shipper_id,'shipper',s.id,'offer_rejected','Предложение отклонено',
+                 f'{s.ref} · Решение отправлено перевозчику.')
         note_org(db,q.carrier_id,'carrier',s.id,'offer_rejected','Предложение отклонено',f'Предложение по {s.ref} отклонено')
         driver=db.get(Driver,q.driver_id)
         if driver.user_id: note_user(db,driver.user_id,s.id,'offer_rejected','Предложение отклонено',f'{s.ref}: предложение закрыто')
@@ -2529,15 +2602,17 @@ def period_plan(start:date,end:date,user:dict):
         return result
     offers=state['offers']
     if user['role']=='carrier':
-        result['reviewInbox']=[o['id'] for o in orders.values() if o.get('reviewOnly')]
-        result['inbox']=[o['id'] for o in orders.values() if o['status'] in ('search','choice') and not o.get('internal') and not o.get('reviewOnly') and not any(
-            q['orderId']==o['id'] and q['status'] in ('waiting_driver','driver_ok','selected') for q in offers)]
+        result['reviewInbox']=[o['id'] for o in orders.values()
+            if o.get('reviewOnly') and not (o.get('reviewSeen') or o.get('historyOnly'))]
+        responded={q['orderId'] for q in offers}
+        result['inbox']=[o['id'] for o in orders.values() if o['status'] in ('search','choice') and not (
+            o.get('internal') or o.get('reviewOnly') or o.get('historyOnly') or o['id'] in responded)]
     for driver in state['drivers']:
         jobs=[]
         for q in offers:
             order=orders.get(q['orderId'])
             if not order or q['driverId']!=driver['id'] or q['status'] not in ('waiting_driver','driver_ok','selected') or order['status']=='cancelled':continue
-            calendar_offer={**q,'day':order['date'],'pickup':order['time'],'bidDay':q['day'],'bidTime':q['pickup']}
+            calendar_offer={**q,'bidDay':q['day'],'bidTime':q['pickup']}
             jobs.append({'offer':calendar_offer,'order':order,'canReceive':bool(driver['userId']),'confirmed':q['status']=='selected' and
                          (not q['slotVersion'] or (q['carrierAck'] and q['driverAck']))})
         for record in orders.values():

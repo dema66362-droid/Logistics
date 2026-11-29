@@ -23,25 +23,14 @@ def edit_scope(db, shipment, user):
     if manual:
         return (role == 'carrier' and org == manual.carrier_id or
                 role == 'driver' and db.get(c.Driver, manual.driver_id).user_id == user['id'])
-    own = select(c.Offer.id).where(c.Offer.shipment_id == shipment.id)
-    if shipment.selected_offer_id:
-        own = own.where(c.Offer.id == shipment.selected_offer_id)
-    else:
-        own = own.where(c.Offer.status.in_(active_bids))
+    if not shipment.selected_offer_id:
+        return False
+    own = select(c.Offer.id).where(c.Offer.id == shipment.selected_offer_id)
     if role == 'carrier':
-        if not shipment.selected_offer_id:
-            target = db.get(c.DispatchRecipient, (shipment.id, org))
-            if target and not target.declined and c.allowed(db, shipment, org):
-                return True
-            if not c.allowed(db, shipment, org):
-                return False
-        return db.scalar(own.where(c.Offer.carrier_id == org).limit(1)) is not None
+        return db.scalar(own.where(c.Offer.carrier_id == org)) is not None
     if role == 'driver':
-        if not shipment.selected_offer_id:
-            own=own.where(c.Offer.carrier_id.in_(select(c.Approval.carrier_id).where(
-                c.Approval.shipper_id==shipment.shipper_id,c.Approval.active.is_(True))))
         return db.scalar(own.join(c.Driver, c.Driver.id == c.Offer.driver_id).where(
-            c.Driver.user_id == user['id']).limit(1)) is not None
+            c.Driver.user_id == user['id'])) is not None
     return False
 
 
