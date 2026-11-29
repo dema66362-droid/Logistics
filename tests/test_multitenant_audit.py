@@ -229,5 +229,7 @@ def test_revoke_closes_pending_bids_and_releases_held_driver():
     assert post(ship1,s1,'/api/shipper/carriers/2/revoke').status_code==200
     assert not any(x['orderId']==ref and x['status']=='driver_ok' for x in carrier.get('/api/state').json()['offers'])
     assert any(n['kind']=='offer_rejected' and n['orderId']==ref for n in driver.get('/api/state').json()['notifications'])
-    assert ref not in {x['id'] for x in carrier.get('/api/state').json()['orders']}
+    record=next(x for x in carrier.get('/api/state').json()['orders'] if x['id']==ref)
+    assert record['historyOnly'] and not record['canEdit']
+    assert not {'recipient','shipperName','pickupAddress','deliveryAddress','driver'} & record.keys()
     assert post(ship1,s1,f'/api/offers/{qid}/accept').status_code==409

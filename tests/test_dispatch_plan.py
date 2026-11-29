@@ -73,7 +73,7 @@ def test_schedules_each_stage_alternative_dates_and_fields(accounts):
     ix=q.split('-')[1]
     for user in (car,driver):
         row=plan(user,str(monday))['drivers'][0]['jobs'][0]
-        assert row['offer']['status']=='driver_ok' and not row['confirmed'] and row['offer']['day']==str(monday) and row['offer']['bidDay']==str(scheduled)
+        assert row['offer']['status']=='driver_ok' and not row['confirmed'] and row['offer']['day']==str(scheduled) and row['offer']['bidDay']==str(scheduled)
     assert not state(driver)['orders'][0]['pickupContact']
     assert post(driver,f'/api/offers/{ix}/driver-response?accepted=true').status_code==200
     assert plan(car,str(monday))['drivers'][0]['jobs'][0]['offer']['status']=='driver_ok'
@@ -131,7 +131,7 @@ def test_two_carriers_one_person_conflict_decline_and_release(accounts):
     qb=create_bid(second,ref2,d2['id'],v2,day).json()['id'][2:]
     assert plan(driver,day)['drivers'][0]['jobs'][0]['order']['id']==ref2
     assert post(second,f'/api/offers/{qb}/withdraw').status_code==200
-    assert plan(second,day)['drivers'][0]['jobs']==[] and plan(second,day)['inbox']==[ref2]
+    assert plan(second,day)['drivers'][0]['jobs']==[] and plan(second,day)['inbox']==[]
     assert post(second,f"/api/carrier/drivers/{d2['id']}/unlink").status_code==200
     assert not state(second)['drivers'] and state(first)['drivers'][0]['id']==d1['id']
     assert len(driver.get('/api/participants').json()['companies'])==1
