@@ -112,9 +112,13 @@ def check_public_collection(ship, carrier, driver, day):
     expect(send).to_have_count(0)
 
     carrier.bring_to_front()
+    carrier.locator('[data-view=carrier]').click()
     carrier.get_by_role('button', name='Обновить', exact=True).click()
     carrier.locator('.d31request').filter(has_text='Склад самовывоза').locator('[data-bid]').click()
     carrier.locator('#bidForm [name=driver]').select_option(label='Водитель QA')
+    proposed=(date.fromisoformat(day)+timedelta(days=1)).isoformat()
+    field(carrier, 'bidForm', 'day', proposed)
+    field(carrier, 'bidForm', 'pickup', '10:40')
     field(carrier, 'bidForm', 'price', '90000')
     carrier.locator('#bidForm [name="acceptTerms"]').check()
     carrier.get_by_role('button', name='Отправить заказчику', exact=True).click()
@@ -127,6 +131,9 @@ def check_public_collection(ship, carrier, driver, day):
     ship.locator('.d31queue').filter(has_text='Склад самовывоза').get_by_role('button', name='Предложения').click()
     details = ship.get_by_role('dialog', name='Карточка рейса')
     expect(details.get_by_role('button', name='Подтвердить перевозку')).to_have_count(0)
+    expect(details.get_by_role('button', name='Отклонить предложение')).to_be_visible()
+    expect(details.locator('.compare35')).to_contain_text('10:40')
+    expect(details.locator('.compare35')).to_contain_text('09:00')
     with ship.expect_response(lambda r:r.url.endswith('/approve')) as sent:
         details.get_by_role('button', name='Пригласить перевозчика', exact=True).click()
     assert sent.value.ok
@@ -139,8 +146,17 @@ def check_public_collection(ship, carrier, driver, day):
     expect(ship.locator('[data-confirm]')).to_have_count(0)
     ship.locator('.d31queue').filter(has_text='Склад самовывоза').locator('[data-dispatch="detail"]').click()
     expect(ship.get_by_role('dialog')).to_contain_text('Перевозчик QA')
+    expect(ship.get_by_role('dialog')).to_contain_text('10:40')
     expect(ship.get_by_role('dialog').locator('[data-complete]')).to_be_visible()
     close(ship)
+    carrier.get_by_role('button',name='Обновить',exact=True).click()
+    carrier.locator('[data-view=carrierJournal]').click()
+    carrier.locator('[data-dispatch=journalFilter][data-id=assigned]').click()
+    row=carrier.locator('[data-carrier-order]').filter(has_text='Склад самовывоза')
+    expect(row).to_contain_text('Подтверждена')
+    row.get_by_role('button',name='К графику').click()
+    expect(carrier.locator('[data-view=carrierPlan]')).to_have_attribute('aria-current','page')
+    expect(carrier.locator('.fleet-grid34 [data-route-action]').first).to_be_visible()
 
 
 def run_case(playwright,engine_name,viewport,case_name):
@@ -249,6 +265,9 @@ def run_case(playwright,engine_name,viewport,case_name):
             carrier.locator('#bidForm [name="acceptTerms"]').check()
             carrier.get_by_role('button',name='Отправить заказчику',exact=True).click()
             expect(carrier.locator('#bidForm')).to_have_count(0)
+            expect(carrier.locator('[data-carrier-order]')).to_contain_text('Ожидает ответа заказчика')
+            carrier.locator('[data-view=carrier]').click()
+            expect(carrier.locator('.incoming35')).to_have_count(0)
             driver.bring_to_front()
             driver.get_by_role('button',name='Обновить',exact=True).click()
             month=driver.locator('[data-month-grid]')
@@ -336,6 +355,8 @@ def run_case(playwright,engine_name,viewport,case_name):
                 expect(page.locator('#soundStatus29')).to_contain_text('Сигнал запущен')
                 close(page)
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), key+' horizontal overflow'
+                if page.locator('body.login-view').count()==0:
+                    assert page.locator('#nav').evaluate("nav => getComputedStyle(nav).flexDirection === 'column'")
                 page.screenshot(path=str(ARTIFACTS/f'{case_name}-{key}.png'),full_page=True)
                 page.get_by_role('button',name='Выход',exact=True).click()
                 expect(page.get_by_role('heading',name='Вход в Логистик',exact=True)).to_be_visible()
