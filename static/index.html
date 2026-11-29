@@ -216,7 +216,7 @@ async function loadState({fromEvent=false,keepModal=false}={}){
 function showLogin(){
  authGeneration++;lastStateRequest++;
  if(eventFeed)eventFeed.close();eventFeed=null;
- Object.assign(state,{user:null,csrf:'',orders:[],offers:[],drivers:[],vehicles:[],notifications:[],focus:'',modal:'',initialized:false,seenNoteId:0,firstNotes:true,soundOn:false,search:'',filter:'all',participants:null});
+ Object.assign(state,{user:null,csrf:'',view:'overview',orders:[],offers:[],drivers:[],vehicles:[],crews:[],notifications:[],focus:'',modal:'',initialized:false,seenNoteId:0,firstNotes:true,soundOn:false,search:'',filter:'all',participants:null});
  document.getElementById('nav-count').textContent='0';
  document.body.classList.add('login-view');
  document.getElementById('overlay').innerHTML='';
