@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright, expect
 ROOT=Path(__file__).resolve().parents[1]
 ARTIFACTS=ROOT/'artifacts'/'roles-2.9'
 PASSWORD='QA-'+secrets.token_urlsafe(24)
-HEADINGS={'shipper':'План отгрузок','carrier':'Кабинет перевозчика','driver':'Кабинет водителя'}
+HEADINGS={'shipper':'План отгрузок','carrier':'Входящие заявки','driver':'Кабинет водителя'}
 
 def field(page,form,name,value):
     page.locator(f'#{form} [name="{name}"]').fill(value)
