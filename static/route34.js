@@ -93,7 +93,7 @@ function leaveList34(){
 }
 function choiceTable34(rows){
     const headers=['Статус заявки','Менеджер','Дата погрузки','Грузополучатель','Продукт','Масса, т','Тип авто','Тип отгрузки','Перевозчик','Водитель','Город доставки'];
-    const status=o=>({completed:'Завершена',cancelled:'Отменена',enroute:'В пути',confirmed:'Назначена',choice:'Подтверждена'}[o.status]||(o.reviewOnly||o.searchLaunched?'Отправлена':'Создана'));
+    const status=o=>({completed:'Завершена',cancelled:'Отменена',enroute:'В пути',confirmed:'Назначена',choice:'На согласовании'}[o.status]||(o.reviewOnly||o.searchLaunched?'Отправлена':'Создана'));
     return `<div class="d31scroll"><table class="journal34"><thead><tr>${headers.map(v=>'<th>'+v+'</th>').join('')}</tr></thead><tbody>${rows.map(o=>{
         const values=[o.managerSurname||o.manager||o.author,shortDate31(o.date)+' '+o.time,o.recipient,o.product,fmt(o.tons),o.vehicleType==='Автоцистерна'?'А/ц':o.vehicleType,o.mode,o.carrier,o.driver,o.to];
         return `<tr><td>${button31(status(o),'detail',o.id)}</td>${values.map(v=>'<td>'+esc(v||'—')+'</td>').join('')}</tr>`;
@@ -122,7 +122,8 @@ document.addEventListener('click',async e=>{
         }
         if(action==='candidate'){
             const f=b.closest('form');f.elements.driver.value=k;f.elements.driver.dispatchEvent(new Event('change',{bubbles:true}));
-            f.elements.day.value=b.dataset.day;f.elements.deliveryDay.value=b.dataset.end;f.elements.endDate.value=b.dataset.end;return;
+            f.elements.day.value=b.dataset.day;f.elements.deliveryDay.value=b.dataset.end;f.elements.endDate.value=b.dataset.end;
+            f.elements.deliveryDay.dispatchEvent(new Event('change',{bubbles:true}));return;
         }
         if(action==='arrive'||action==='depart'){b.disabled=true;await changeRoute34(k,{index:Number(b.dataset.i),action});}
     }catch(err){const box=document.querySelector('[data-route-error]');if(box)box.textContent=err.message;else errorToast(err)}

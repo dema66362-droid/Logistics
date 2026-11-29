@@ -37,8 +37,9 @@ function periodBar31(title,mode){
     return `<div class="section-head d31bar"><h2>${esc(title)}</h2><div class="d31actions">${button31('←',mode+'Prev')}${button31('Сегодня','today')}${button31('→',mode+'Next')}</div></div>`;
 }
 function slotStatus31(o,decisions=false) {
-    if(!o.slotProposals?.length)return '';
-    return `<section class="slotDispute" aria-label="Согласование времени"><b>Требуется согласование времени</b><small>В очереди · ${shortDate31(o.date)} в ${esc(o.time)}</small>${o.slotProposals.map(p=>`<div><span>${esc(roleTitle(p.role))} · ${esc(p.name)} · <b>${shortDate31(p.day)} в ${esc(p.time)}</b></span>${decisions?`<div class="d31actions">${button31('Согласовать и поставить в очередь','approveSlot',o.id+'/'+p.id,true)}${button31('Оставить прежнее время','rejectSlot',o.id+'/'+p.id)}</div>`:''}</div>`).join('')}</section>`;
+    const requests=(o.slotProposals||[]).filter(p=>!p.offerWindow);
+    if(!requests.length)return '';
+    return `<section class="slotDispute" aria-label="Согласование времени"><b>Требуется согласование времени</b><small>В очереди · ${shortDate31(o.date)} в ${esc(o.time)}</small>${requests.map(p=>`<div><span>${esc(roleTitle(p.role))} · ${esc(p.name)} · <b>${shortDate31(p.day)} в ${esc(p.time)}</b></span>${decisions?`<div class="d31actions">${button31('Согласовать и поставить в очередь','approveSlot',o.id+'/'+p.id,true)}${button31('Оставить прежнее время','rejectSlot',o.id+'/'+p.id)}</div>`:''}</div>`).join('')}</section>`;
 }
 function pendingDate(q){
     return !!q?.slotVersion && !(q.carrierAck && q.driverAck);
@@ -91,7 +92,7 @@ function dateOnJob31(j,d){return d>=j.offer.day&&d<=[j.offer.endDate,j.route?.st
 function scheduleRow31(j) {
     const o=j.order,q=j.offer;
     const stage=o.status==='completed'?'Завершён':pendingDate(q)?'Перенос на согласовании':stageNames31[q.status]||q.status;
-    return `<div class="d31job"><div><button class="d31link" data-dispatch="detail" data-id="${esc(o.id)}">${esc(o.from)} → ${esc(o.to)}</button><small>${shortDate31(o.date)} ${esc(o.time)} · ${esc(o.pickupCompany||o.shipperName||'Погрузка')} → ${shortDate31(q.deliveryDay||o.unload)} · ${esc(o.recipient||'Выгрузка')}</small><small>Заказчик · ${esc(o.shipperName||'—')} &nbsp; Перевозчик · ${esc(q.carrier||o.carrier||'—')} &nbsp; ${esc(q.car||o.car||'')}</small></div><span class="pill ${j.confirmed?'green':'amber'}">${esc(stage)}</span></div>`;
+    return `<div class="d31job"><div><button class="d31link" data-dispatch="detail" data-id="${esc(o.id)}">${esc(o.from)} → ${esc(o.to)}</button><small>${shortDate31(q.day)} ${esc(q.pickup)} · ${esc(o.pickupCompany||o.shipperName||'Погрузка')} → ${shortDate31(q.deliveryDay||o.unload)} · ${esc(o.recipient||'Выгрузка')}</small><small>Заказчик · ${esc(o.shipperName||'—')} &nbsp; Перевозчик · ${esc(q.carrier||o.carrier||'—')} &nbsp; ${esc(q.car||o.car||'')}</small></div><span class="pill ${j.confirmed?'green':'amber'}">${esc(stage)}</span></div>`;
 }
 function presentMonth31(data) {
     const row=data.drivers[0]||{jobs:[],leave:[]},dates=data.dates;
@@ -140,11 +141,124 @@ function planPanel31(){
     return `<div data-period-plan aria-live="polite">${cache.data?(month?presentMonth31(cache.data):carrierBoard31(cache.data)):'<p class="d31empty">Загрузка графика…</p>'}</div>`;
 }
 driver=()=>htop('Кабинет водителя','Водитель',routeButton('Отпуск','leaveList',''))+`<div class="d31">${driverProfile()}${planPanel31()}</div>`;
-carrier=function(){
-    const inbox=state.orders.filter(o=>!o.internal&&['search','choice'].includes(o.status)&&!state.offers.some(q=>q.orderId===o.id&&['waiting_driver','driver_ok','selected'].includes(q.status)));
-    const toolbar=button31('Транспорт','fleet')+' '+button31('Запланировать рейс','manual','',true);
-    return htop('Кабинет перевозчика','Перевозчик',toolbar)+`<div class="d31"><section class="panel d31panel"><h2>Входящие заявки · ${inbox.length}</h2>${inbox.map(o=>`<article class="d31request"><div><button class="d31link" data-dispatch="detail" data-id="${esc(o.id)}">${esc(o.from)} → ${esc(o.to)}</button><small>${shortDate31(o.date)} ${esc(o.time)} · ${esc(o.shipperName||'Заказчик')} · ${esc(o.product)} · ${fmt(o.tons)} т</small></div><div class="d31actions">${o.reviewOnly?button31('Подтвердить получение','reviewSeen',o.id):`<button class="btn primary small" data-bid="${esc(o.id)}">Назначить экипаж</button>${button31('Предложить время','slot',o.id)}`}${o.addressed?button31('Отклонить','declineIncoming',o.id):''}</div>${slotStatus31(o)}</article>`).join('')||'<p class="d31empty">Новых заявок нет.</p>'}</section>${recommendPanel32()}${planPanel31()}</div>`;
+const activeOffered35=new Set(['waiting_driver','driver_ok','selected']);
+const journalStatuses35={
+    waiting:['Ожидает ответа заказчика','amber'],
+    confirmed:['Подтверждена','green'],
+    change:['Перенос на согласовании','amber'],
+    rejected:['Отклонена заказчиком','red'],
+    notSelected:['Выбран другой перевозчик','red'],
+    carrierDeclined:['Отклонена перевозчиком','red'],
+    withdrawn:['Предложение отозвано','gray'],
+    completed:['Завершена','gray'],
+    cancelled:['Отменена','gray'],
+    review:['Получение подтверждено','blue']
 };
+let journalFilter35='all';
+function setJournalFilter35(value){journalFilter35=value}
+function incoming35(){
+    const responded=new Set(state.offers.map(q=>q.orderId));
+    return state.orders.filter(o=>!o.internal&&!o.historyOnly&&!o.reviewSeen&&!o.declinedIncoming&&
+        ['search','choice'].includes(o.status)&&!responded.has(o.id))
+        .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+}
+function carrierActions35(){
+    return button31('Транспорт','fleet')+' '+button31('Запланировать рейс','manual','',true);
+}
+function carrierPlan35(){
+    return htop('График автопарка','Перевозчик',carrierActions35())+planPanel31();
+}
+function statusBadge35(code){
+    const [label,tone]=journalStatuses35[code];
+    return `<span class="status35 ${tone}">${esc(label)}</span>`;
+}
+function carrierStage35(o,q){
+    if(o.status==='cancelled'||q?.status==='cancelled')return 'cancelled';
+    if(q?.status==='selected'||o.internal){
+        if(o.status==='completed')return 'completed';
+        return pendingDate(q)?'change':'confirmed';
+    }
+    if(o.declinedIncoming)return 'carrierDeclined';
+    if(o.reviewSeen&&!q)return 'review';
+    return {rejected:'rejected',not_selected:'notSelected',withdrawn:'withdrawn',declined:'carrierDeclined'}[q?.status]||'waiting';
+}
+function carrierJournal35(){
+    const lastOffer=new Map();
+    for(const q of state.offers){
+        if(q.status==='superseded')continue;
+        const old=lastOffer.get(q.orderId);
+        if(!old||Number(q.id.slice(2))>Number(old.id.slice(2)))lastOffer.set(q.orderId,q);
+    }
+    const records=state.orders.filter(o=>o.internal||lastOffer.has(o.id)||o.declinedIncoming||o.reviewSeen)
+        .map(o=>({o,q:lastOffer.get(o.id)}))
+        .map(record=>({...record,stage:carrierStage35(record.o,record.q)}))
+        .sort((a,b)=>(b.q?.day||b.o.date).localeCompare(a.q?.day||a.o.date)||b.o.id.localeCompare(a.o.id));
+    const filters=[['all','Все'],['waiting','Ожидают ответа'],['assigned','Подтверждены'],['closed','Закрыты']];
+    const group=stage=>stage==='waiting'?'waiting':['confirmed','change'].includes(stage)?'assigned':'closed';
+    const shown=records.filter(x=>journalFilter35==='all'||group(x.stage)===journalFilter35);
+    const columns=['Статус','Заказчик','Маршрут','Подача','Выгрузка','Стоимость','Водитель','Тягач / прицеп','Действия'];
+    return htop('Мои заявки','Перевозчик',carrierActions35())+`<section class="panel d31panel">
+      <div class="filters35" role="group" aria-label="Статус заявки">${filters.map(([key,label])=>
+          `<button class="btn small" data-dispatch="journalFilter" data-id="${key}" aria-pressed="${journalFilter35===key}">${label} <span>${key==='all'?records.length:records.filter(x=>group(x.stage)===key).length}</span></button>`).join('')}</div>
+      ${shown.length?`<div class="d31scroll" tabindex="0" role="region" aria-label="Мои заявки"><table class="journal34 journal35">
+      <thead><tr>${columns.map(x=>'<th scope="col">'+x+'</th>').join('')}</tr></thead><tbody>${shown.map(({o,q,stage})=>{
+          const values=[o.shipperName,o.from+' → '+o.to,shortDate31(q?.day||o.date)+' '+(q?.pickup||o.time),
+              shortDate31(q?.deliveryDay||o.unload),q?rub(q.price):o.price?rub(o.price):'',q?.driver||o.driver,q?.car||o.car];
+          return `<tr data-carrier-order="${esc(o.id)}"><td>${statusBadge35(stage)}</td>${values.map(x=>'<td>'+esc(x||'—')+'</td>').join('')}
+              <td>${button31('Открыть','detail',o.id)}${['confirmed','change'].includes(stage)?button31('К графику','showTrip35',o.id):''}</td></tr>`;
+      }).join('')}</tbody></table></div>`:'<p class="d31empty">Заявок с таким статусом пока нет.</p>'}</section>`;
+}
+function bidButton35(ref,label,offerId=''){
+    return `<button class="btn small primary" data-bid="${esc(ref)}" data-revise-bid="${esc(offerId)}">${esc(label)}</button>`;
+}
+carrier=function(){
+    const inbox=incoming35();
+    return htop('Входящие заявки','Перевозчик',carrierActions35())+`<div class="d31"><section class="panel d31panel">
+      <div class="section-head"><h2>Требуют ответа <span class="total35">${inbox.length}</span></h2>
+      <button class="btn small" data-setview="carrierJournal">Открыть журнал</button></div>
+      ${inbox.map(o=>`<article class="d31request incoming35"><div>
+      <button class="d31link" data-dispatch="detail" data-id="${esc(o.id)}">${esc(o.from)} → ${esc(o.to)}</button>
+      <small>${esc(o.shipperName||'Заказчик')} · ${esc(o.product)} · ${fmt(o.tons)} т</small>
+      <small>Подача ${shortDate31(o.date)} в ${esc(o.time)} · выгрузка ${shortDate31(o.unload)}${o.budget?' · '+rub(o.budget):''}</small></div>
+      <div class="d31actions">${o.reviewOnly?button31('Подтвердить получение','reviewSeen',o.id):bidButton35(o.id,'Предложить условия')}
+      ${o.addressed?button31('Отклонить','declineIncoming',o.id):''}</div></article>`).join('')||'<p class="d31empty">Новых заявок нет.</p>'}
+      </section>${recommendPanel32()}${planPanel31()}</div>`;
+};
+function offerComparison35(o,q){
+    const cells=[
+        ['Подача',shortDate31(o.date)+' '+o.time,shortDate31(q.day)+' '+q.pickup],
+        ['Выгрузка',shortDate31(o.unload),shortDate31(q.deliveryDay)],
+        ['Стоимость',o.budget?rub(o.budget):'Не указана',rub(q.price)]
+    ];
+    return `<dl class="compare35">${cells.map(([label,requested,offered])=>
+        `<div><dt>${label}</dt><dd>${requested!==offered?`<small>Запрос · ${esc(requested)}</small>`:''}<strong>${esc(offered)}</strong></dd></div>`).join('')}</dl>
+        <p class="offer-crew35">${esc(q.driver)} · ${esc(q.car)}</p>`;
+}
+async function decideOffer35(button,action){
+    const id=button.dataset.confirm||button.dataset.rejectQuote;
+    const query=new URLSearchParams({expected_offer:button.dataset.offerVersion});
+    if(action==='accept')query.set('accept_proposed_date','true');
+    if(button.disabled)return;
+    button.disabled=true;
+    try{
+        const result=await api('/api/offers/'+Number(id.slice(2))+'/'+action+'?'+query,'POST');
+        if(action==='accept'){
+            state.view='overview';state.day=result.date;dayFilter31=result.date;
+        }
+        await loadState();
+        toast(action==='accept'?'Перевозка подтверждена и поставлена в график':'Предложение отклонено');
+    }catch(error){
+        if(error.status===409&&error.message.includes('Откройте')){
+            const ref=state.offers.find(q=>q.id===id)?.orderId;
+            await loadState();
+            if(ref&&getOrder(ref)){state.modal='detail:'+ref;render()}
+        }
+        const message=document.querySelector('[data-bid-error]');
+        if(message)message.textContent=error.message;else errorToast(error);
+    }finally{
+        if(button.isConnected)button.disabled=false;
+    }
+}
 function accountInn31(account) {
     if(state.user?.role==='driver')return '';
     if(!state.user?.is_admin)return `<p>ИНН · ${esc(account.inn||'Ещё не указан')}</p>`;
@@ -160,36 +274,50 @@ function details31(ref){
     const role=state.user.role,alive=['search','choice','confirmed'].includes(o.status),my=state.offers.filter(q=>q.orderId===ref);
     const proposed=slotStatus31(o,role==='shipper');
     const fields=[...(role==='shipper'?[]:[['Заказчик',o.shipperName]]),['Создал',o.author],['Подача по очереди',shortDate31(o.date)+' в '+o.time],['Город погрузки',o.from],['Грузоотправитель',o.pickupCompany],['Адрес погрузки',o.pickupAddress],['Контакт на погрузке',o.pickupContact],['Выгрузка',shortDate31(o.unload)],['Город выгрузки',o.to],['Грузополучатель',o.recipient],['Адрес выгрузки',o.deliveryAddress],['Контакт на выгрузке',o.recipientContact],['Продукт',o.product],['Объём, т',o.tons],['Автомобиль',o.car],['Водитель',o.driver],['Перевозчик',carrierName32(o)],['Требования',o.terms]];
-    if(role!=='driver')fields.push(['Менеджер',o.manager],['Номер ЭПД',o.epd],['Номер ЭТрН',o.etrn],['Тариф за тонну',o.rate?rub(o.rate):''],['Комментарий',o.note]);
+    if(role==='carrier'&&o.historyOnly)fields.splice(0,fields.length,['Маршрут',o.from+' → '+o.to],['Продукт',o.product],['Объём, т',o.tons]);
+    else if(role!=='driver')fields.push(['Менеджер',o.manager],['Номер ЭПД',o.epd],['Номер ЭТрН',o.etrn],['Тариф за тонну',o.rate?rub(o.rate):''],['Комментарий',o.note]);
     let actions='';
-    if(!o.internal&&alive&&!o.hazardous)actions+=button31(role==='shipper'?'Перенести дату или время':'Предложить время','slot',ref);
+    if(!o.internal&&!o.historyOnly&&alive&&!o.hazardous&&(role!=='carrier'||o.selectedOffer))actions+=button31(role==='shipper'?'Перенести дату или время':'Предложить время','slot',ref);
     if(role==='shipper'){
         if(o.status==='search'&&!o.searchLaunched&&!o.reviewOnly)actions+=button31(o.hazardous?'Запросить проверку':'Отправить заявку','send',ref,true);
         if(o.status==='confirmed')actions+=`<button class="btn small primary" data-complete="${esc(ref)}">Завершить рейс</button>`;
     } else if(o.internal){
         if(role==='carrier'&&o.privateStage==='selected')actions+=button31('Завершить рейс','internalComplete',ref,true);
     } else if(role==='carrier'){
-        if(o.reviewOnly)actions+=button31('Подтвердить получение','reviewSeen',ref);
-        else if(['search','choice'].includes(o.status)&&!my.some(q=>['waiting_driver','driver_ok','selected'].includes(q.status)))actions+=`<button class="btn small primary" data-bid="${esc(ref)}">Назначить экипаж</button>`;
+        if(o.reviewOnly&&!o.reviewSeen&&!o.historyOnly)actions+=button31('Подтвердить получение','reviewSeen',ref);
+        else if(!o.reviewOnly&&!o.historyOnly&&!o.hazardous&&['search','choice'].includes(o.status)&&!my.some(q=>activeOffered35.has(q.status))){
+            actions+=bidButton35(ref,my.length?'Отправить новое предложение':'Предложить условия');
+        }
+        if(o.selectedOffer&&o.status==='confirmed')actions+=button31('К графику','showTrip35',ref);
     }
     if(o.canEdit && o.status!=='cancelled')actions+=action32('Редактировать','edit',ref)+action32('Отмена заявки','cancel',ref);
-    const offers=my.filter(q=>['waiting_driver','driver_ok','selected'].includes(q.status)).sort((a,b)=>a.price-b.price||a.day.localeCompare(b.day)||a.pickup.localeCompare(b.pickup)).map(q=>{
+    const active=my.filter(q=>activeOffered35.has(q.status));
+    const lastOwn=role==='carrier'?[...my].reverse().find(q=>q.status!=='superseded'):null;
+    const displayed=active.length?active:lastOwn?[lastOwn]:[];
+    const offers=displayed.sort((a,b)=>a.price-b.price||a.day.localeCompare(b.day)||a.pickup.localeCompare(b.pickup)).map(q=>{
         let buttons='';
         if(q.status==='driver_ok'&&role==='shipper'){
-            if(!q.approved)buttons+=`<button class="btn small" data-approve-carrier="${esc(q.carrierId)}" title="Предложить партнёрство">Пригласить перевозчика</button>`;
-            else if(!pendingDate(q)&&((q.day===o.date&&q.pickup===o.time&&!o.slotProposals?.some(p=>p.offerId===Number(q.id.slice(2))||p.carrierId===q.carrierId))||o.slotProposals?.some(p=>p.offerId===Number(q.id.slice(2))&&p.day===q.day&&p.time===q.pickup)))buttons+=`<button class="btn small primary" data-select-quote="${esc(q.id)}">Подтвердить перевозку</button>`;
-            buttons+=`<button class="btn small" data-reject-quote="${esc(q.id)}">Отклонить предложение</button>`;
+            const blocked=o.slotProposals?.some(p=>p.carrierId===q.carrierId&&!p.offerWindow);
+            if(!q.approved)buttons+=`<button class="btn small" data-approve-carrier="${esc(q.carrierId)}">Пригласить перевозчика</button>`;
+            else if(!pendingDate(q)&&!blocked)buttons+=`<button class="btn small primary" data-select-quote="${esc(q.id)}">Подтвердить перевозку</button>`;
+            buttons+=`<button class="btn small reject35" data-reject-quote="${esc(q.id)}" data-offer-version="${esc(q.offerVersion)}">Отклонить предложение</button>`;
         }
-        if(q.slotVersion){
+        if(q.slotVersion&&activeOffered35.has(q.status)){
             const mine=role==='carrier'?!q.carrierAck:role==='driver'?!q.driverAck:false;
             buttons+=`<div class="receipt-status">Перенос · перевозчик: ${q.carrierAck?'подтвердил':'ожидается ответ'} · водитель: ${q.driverAck?'подтвердил':q.driverConnected?'ожидается ответ':'кабинет не подключён'}</div>`;
             if(mine && alive)buttons+=button31('Подтвердить новую дату','confirmDate',q.id.slice(2)+'/'+q.slotVersion,true);
         }
-        if(role==='carrier'&&q.status!=='selected')buttons+=`<button class="btn small" data-withdraw-quote="${esc(q.id)}">Отозвать предложение</button>`;
-        return `<div class="job"><b>${esc(q.carrier)} · ${esc(q.driver)} · ${esc(q.car)}</b><small>${role==='driver'?'':rub(q.price)+' · '}Подача ${shortDate31(q.day)} в ${esc(q.pickup)} · выгрузка ${shortDate31(q.deliveryDay)} · ${esc(stageNames31[q.status])}</small><div class="d31actions">${buttons}</div></div>`;
+        if(role==='carrier'&&q.status==='driver_ok'&&!o.historyOnly){
+            buttons+=bidButton35(ref,'Изменить предложение',q.id);
+            buttons+=`<button class="btn small" data-withdraw-quote="${esc(q.id)}">Отозвать предложение</button>`;
+        }
+        const commercial=role!=='driver'&&q.status==='driver_ok'?offerComparison35(o,q):
+            `<small>${role==='driver'?'':rub(q.price)+' · '}Подача ${shortDate31(q.day)} в ${esc(q.pickup)} · выгрузка ${shortDate31(q.deliveryDay)} · ${esc(stageNames31[q.status]||'')}</small>`;
+        return `<div class="job offer35"><div class="offer-head35"><b>${esc(q.carrier)}</b>
+        ${role==='carrier'?statusBadge35(carrierStage35(o,q)):''}</div>${commercial}<div class="d31actions">${buttons}</div></div>`;
     }).join('');
     const received=(o.recipients||[]).map(r=>esc(r.name)+' · '+({delivered:'В кабинете',review_delivered:'Запрос отправлен',review_seen:'Получение подтверждено',declined:'Отклонена'}[r.status]||'')).join('<br>');
-    return dialog29('Карточка рейса',`<h3>${esc(o.from)} → ${esc(o.to)}</h3><p>${esc(o.id)} · ${esc(orderStage31(o))}</p>${proposed}${o.canEdit?'<p>Стоимость перевозки · '+price32(o)+'</p>':''}<div class="detail-grid">${fields.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>`<div class="detail"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>${received?'<h3>Получатели заявки</h3>'+received:''}${offers?'<h3>Экипаж и назначение</h3>'+offers:''}`,`<div class="d31actions">${actions}<button class="btn small" data-close>Закрыть</button></div>`);
+    return dialog29('Карточка рейса',`<h3>${esc(o.from)} → ${esc(o.to)}</h3><p>${esc(o.id)} · ${esc(orderStage31(o))}</p>${proposed}${o.canEdit?'<p>Стоимость перевозки · '+price32(o)+'</p>':''}<div class="detail-grid">${fields.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>`<div class="detail"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>${received?'<h3>Получатели заявки</h3>'+received:''}${offers?'<h3>Предложения и экипаж</h3>'+offers:''}`,`<div class="d31actions">${actions}<button class="btn small" data-close>Закрыть</button></div>`);
 }
 detailsModal=details31;
 function formDialog31(title,kind,body,submit){
@@ -242,6 +370,19 @@ document.addEventListener('click',async e=>{
     e.preventDefault();e.stopImmediatePropagation();
     const action=btn.dataset.dispatch,id=btn.dataset.id||'',uid=state.user.id;
     try{
+        if(action==='journalFilter'){
+            setJournalFilter35(id);
+            render();
+            document.querySelector('[data-dispatch="journalFilter"][data-id="'+id+'"]')?.focus();
+            return;
+        }
+        if(action==='showTrip35'){
+            const trip=getOrder(id);
+            if(trip){
+                state.view='carrierPlan';state.day=trip.date;state.modal='';detailDriver31=0;render();
+            }
+            return;
+        }
         if(action==='detail'||action==='choose'){state.modal='detail:'+id;render();return;}
         if(action==='send'){
             const p=await api('/api/participants');if(state.user?.id!==uid)return;
@@ -357,7 +498,7 @@ loadState=async function(options={}){
     }
 };
 const originalSignOut31=showLogin;
-showLogin=function(){form31={};planCache31.request++;planCache31.key='';planCache31.data=null;detailDriver31=0;dayFilter31='';fullColumns31=false;originalSignOut31()};
+showLogin=function(){form31={};planCache31.request++;planCache31.key='';planCache31.data=null;detailDriver31=0;dayFilter31='';fullColumns31=false;setJournalFilter35('all');originalSignOut31()};
 
 function driverProfile(){
     const person=state.drivers[0];
@@ -399,6 +540,14 @@ document.addEventListener('change',e=>{
             const vehicle=state.vehicles.find(v=>v.id===Number(input.value));
             if(vehicle){f.kind.value=vehicle.kind;f.capacity.value=vehicle.capacity}
         }
+    }
+    if(form?.id==='bidForm'&&['day','deliveryDay','endDate'].includes(input.name)){
+        const {day,deliveryDay,endDate}=form.elements;
+        if(input===endDate)endDate.dataset.edited='1';
+        deliveryDay.min=day.value;
+        if(deliveryDay.value<day.value)deliveryDay.value=day.value;
+        endDate.min=deliveryDay.value;
+        if(!endDate.dataset.edited||endDate.value<deliveryDay.value)endDate.value=deliveryDay.value;
     }
     if(form?.id==='bidForm' && input.name==='driver'){
         const crew=state.crews.find(c=>c.driverId===Number(input.value));

@@ -88,3 +88,46 @@ html,body{background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,
 .axis-scroll34{overflow-x:auto;max-width:100%;padding-bottom:.25rem}
 .month-axis34{min-width:680px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% / var(--days) - 1px),#e5eaf1 calc(100% / var(--days) - 1px),#e5eaf1 calc(100% / var(--days)))}
 .month-axis34 .lane-axis34 span{padding:4px 0;background:#f1f5fa;border-right:1px solid #fff}
+
+/* Dispatch and negotiation */
+.incoming35{border-left:4px solid #5f81df}
+.total35{display:inline-block;padding:.12rem .5rem;margin-left:.25rem;border-radius:999px;background:#ecf1ff;color:#234baf;font-size:.78rem;vertical-align:middle}
+.filters35{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
+.filters35 button[aria-pressed=true]{background:#eaf0ff;border-color:#9bb4f0;color:#19449e;font-weight:700}
+.filters35 span{margin-left:.2em;font-variant-numeric:tabular-nums}
+.status35{display:inline-block;border-radius:999px;padding:.33rem .58rem;font-size:.76rem;font-weight:650;line-height:1.25;background:#eef2f7;color:#495a72}
+.status35.amber{background:#fff1d7;color:#754802}
+.status35.green{background:#dff3e7;color:#106046}
+.status35.red,.btn.reject35{background:#ffedf0;color:#91273e}
+.status35.blue{background:#eaf0ff;color:#234baf}
+.journal35 tbody tr:hover{background:#f4f7ff}
+.journal35 td:last-child{min-width:10rem}
+.journal35 td:last-child .btn{margin:.125rem .25rem .125rem 0}
+.requested35,.offer35{background:#f7f9fe;border:1px solid #dbe5f7;border-radius:12px;padding:.8rem;margin:.75rem 0}
+.requested35 span{display:block;margin-top:.25rem;color:#506581}
+.offer-head35{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}
+.compare35{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin:.65rem 0}
+.compare35>div{background:white;border:1px solid #e0e8f4;border-radius:9px;padding:.6rem;min-width:0}
+.compare35 dt{color:#4d6380;font-size:.77rem}
+.compare35 dd{margin:.2rem 0 0}
+.compare35 dd small{display:block;color:#5d6d80;font-size:.71rem}
+.compare35 dd strong{display:block;color:#19366b;font-size:.95rem;font-variant-numeric:tabular-nums}
+.offer-crew35{color:#465a76;font-size:.84rem;margin:.65rem 0}
+.reserve35{margin:.85rem 0}
+.reserve35 summary{color:#2456c4;cursor:pointer}
+[data-bid-error]:empty{display:none}
+.side .nav{display:flex;flex-direction:column}
+.side .nav button.active{box-shadow:inset 3px 0 #80a7ff}
+.side .nav .count:empty{display:none}
+@media(max-width:640px){
+  body:not(.login-view) .app{display:grid;grid-template-columns:62px minmax(0,1fr);padding-bottom:0}
+  body:not(.login-view) .side{position:sticky;top:0;bottom:auto;width:auto;height:100dvh;padding:9px 4px;background:#142139}
+  .side .nav button{width:100%;min-height:53px;padding:5px 1px;gap:2px}
+  .side .nav button span{font-size:9px;line-height:1.1;white-space:normal;text-align:center}
+  .side .nav .count{display:none}
+  body:not(.login-view) .main{padding:14px 10px 24px}
+  .compare35{grid-template-columns:1fr}
+  .compare35 dd small{display:inline-block;margin-right:.5rem}
+  .compare35 dd strong{display:inline-block}
+  .filters35{gap:.3rem}
+}
