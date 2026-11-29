@@ -33,7 +33,7 @@ def test_direct_shipper_decision_reconciles_the_actual_reservation(accounts, cho
         assert order['status'] == 'search'
         assert state(car)['offers'][0]['status'] == 'rejected'
         assert not plan(driver, day)['drivers'][0]['jobs']
-        assert plan(car, day)['inbox'] == [ref]
+        assert plan(car, day)['inbox'] == []
         assert create_bid(car, ref, person, truck, day, time=chosen_time).status_code == 201
 
 

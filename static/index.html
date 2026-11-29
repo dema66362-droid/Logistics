@@ -31,7 +31,9 @@ button[hidden]{display:none!important}
     <button class="active" data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span>Отгрузки</span><span class="count" id="nav-count">0</span></button>
     <button data-view="table"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/></svg><span>Таблица</span></button>
     <button data-view="offers"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Предложения</span></button>
-    <button data-view="carrier"><svg viewBox="0 0 24 24"><path d="M3 6h12v11H3zM15 10h3l3 3v4h-6"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg><span>Перевозчик</span></button>
+    <button data-view="carrier"><svg viewBox="0 0 24 24"><path d="M3 6h12v11H3zM15 10h3l3 3v4h-6"/><circle cx="7.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/></svg><span>Входящие</span><span class="count" id="carrier-inbox-count"></span></button>
+    <button data-view="carrierJournal"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Мои заявки</span></button>
+    <button data-view="carrierPlan"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4m2 2h4"/></svg><span>График</span></button>
     <button data-view="driver"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M4 21v-3a8 8 0 0 1 16 0v3M8 15l4 3 4-3"/></svg><span>Водитель</span></button>
   </nav>
   <div class="side-bottom"><div class="role-hint">Пилотная версия. Данные общие для всех учётных записей, с разграничением прав.</div><div class="safe-flag">◌ Пилотный режим</div></div>
@@ -107,17 +109,42 @@ function newModal(){return `<div class="modal-backdrop" data-closebg><div class=
 <label class="strong-note" style="display:flex;gap:8px;align-items:flex-start"><input name="publicExternal" type="checkbox"> Показывать новым перевозчикам только города, груз, объём и требования (для обычных грузов; точный адрес и контакты скрыты)</label>
 <div class="soft-info">После сохранения выберите перевозчика в очереди и нажмите «Отправить заявку».</div>
 <div class="modal-footer"><button type="button" class="btn" data-close>Отмена</button><button class="btn primary" type="submit">Создать заявку</button></div></form></div></div>`}
-function bidModal(id){
+function bidModal(id,offerId=''){
  const o=getOrder(id);
- const vehicles=state.vehicles.filter(v=>v.kind===o.vehicleType && v.capacity>=o.tons && v.tractor && v.trailer);
+ if(!o)return '';
+ const offer=state.offers.find(q=>q.id===offerId);
+ if(offerId&&(!offer||offer.status!=='driver_ok'))return '';
+ const vehicles=state.vehicles.filter(v=>v.kind===o.vehicleType&&v.capacity>=o.tons&&v.tractor&&v.trailer);
  const drivers=state.drivers.filter(d=>state.crews.some(c=>c.driverId===d.id&&vehicles.some(v=>v.id===c.vehicleId)));
- return `<div class="modal-backdrop" data-closebg><div class="modal" role="dialog" aria-modal="true" aria-label="Предложение перевозчика"><div class="modal-header"><div><h3>Назначить экипаж</h3><p>${esc(o.from)} → ${esc(o.to)} · ${fmt(o.tons)} т</p></div><button class="close" data-close aria-label="Закрыть">×</button></div><form id="bidForm" data-order="${esc(id)}"><div class="candidates34" data-candidates34>Подбираем водителей…</div><div class="split"><label class="field">ФИО водителя<select name="driver" required><option value="">Выберите водителя</option>${drivers.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label><label class="field">Тягач и прицеп<select name="vehicle" disabled><option value="">Выберите сцепку</option>${vehicles.map(v=>`<option value="${v.id}">${esc(v.tractor)} / ${esc(v.trailer)}</option>`).join('')}</select></label><p data-bid-crew class="under-note" aria-live="polite"></p>${(!vehicles.length||!drivers.length)?button31('Транспорт','fleet',id):''}<div class="field"><label>Дата подачи *</label><input name="day" type="date" value="${esc(o.date)}" required></div><div class="field"><label>Время подачи *</label><input name="pickup" type="time" value="${esc(o.time)}" required></div><div class="field"><label>Дата выгрузки *</label><input name="deliveryDay" type="date" value="${esc(o.unload||o.date)}" required></div><div class="field"><label>Конец занятости *</label><input name="endDate" type="date" value="${esc(o.unload||o.date)}" required></div><div class="field"><label>Предложенная стоимость, ₽ *</label><input name="price" type="number" min="1000" max="50000000" step="1" value="${o.budget||''}" required></div></div>
-<div class="soft-info"><b>Требования заказчика:</b><div style="white-space:pre-wrap">${esc(o.terms||'Не указаны')}</div></div>
-<label class="strong-note" style="display:flex;align-items:flex-start;gap:8px"><input type="checkbox" name="acceptTerms" required> Подтверждаю согласие с требованиями и условиями заказчика (редакция ${esc(o.termsVersion||1)})</label>
-<div class="soft-info">После отправки экипаж появится в графике как резерв. Заказчик получит предложение и подтвердит перевозку.</div>
-<div class="modal-footer"><button type="button" class="btn" data-close>Отмена</button><button class="btn primary" type="submit" ${(!drivers.length||!vehicles.length)?'disabled':''}>Отправить заказчику</button></div></form></div></div>`;
+ const hasCrew=drivers.length>0;
+ const pickupDay=offer?.day||o.date, deliveryDay=offer?.deliveryDay||o.unload||o.date;
+ return `<div class="modal-backdrop" data-closebg><div class="modal" role="dialog" aria-modal="true" aria-label="Предложение перевозчика"><div class="modal-header"><div><h3>${offer?'Изменить предложение':'Подготовить предложение'}</h3><p>${esc(o.from)} → ${esc(o.to)} · ${fmt(o.tons)} т</p></div><button class="close" data-close aria-label="Закрыть">×</button></div>
+ <form id="bidForm" data-order="${esc(id)}" data-offer="${esc(offerId)}" data-version="${esc(offer?.offerVersion||'')}">
+ <div class="requested35"><b>Запрос заказчика</b><span>Подача ${shortDate31(o.date)} в ${esc(o.time)} · выгрузка ${shortDate31(o.unload)}${o.budget?' · '+rub(o.budget):''}</span></div>
+ ${hasCrew&&!offer?'<div class="candidates34" data-candidates34>Подбираем водителей…</div>':''}
+ <div class="split">
+ <label class="field">ФИО водителя<select name="driver" required><option value="">Выберите водителя</option>${drivers.map(d=>`<option value="${d.id}" ${d.id===offer?.driverId?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label>
+ <label class="field">Тягач и прицеп<select name="vehicle" disabled><option value="">Выберите сцепку</option>${vehicles.map(v=>`<option value="${v.id}" ${v.id===offer?.vehicleId?'selected':''}>${esc(v.tractor)} / ${esc(v.trailer)}</option>`).join('')}</select></label>
+ ${field31('Дата подачи','day',{type:'date',value:pickupDay,extra:'min="'+esc(state.businessDay)+'"'})}
+ ${field31('Время подачи','pickup',{type:'time',value:offer?.pickup||o.time})}
+ ${field31('Дата выгрузки','deliveryDay',{type:'date',value:deliveryDay,extra:'min="'+esc(pickupDay)+'"'})}
+ ${field31('Стоимость рейса, ₽','price',{type:'number',value:offer?.price||o.budget||'',extra:'min="1000" max="50000000" step="1"'})}
+ </div><p data-bid-crew class="under-note" aria-live="polite"></p>
+ ${!hasCrew?'<p class="soft-info">Закрепите подходящую машину за водителем, чтобы отправить предложение.</p>'+button31('Транспорт','fleet',id):''}
+ <details class="reserve35"><summary>Резерв экипажа после выгрузки</summary>
+ ${field31('Последний день резерва','endDate',{type:'date',value:offer?.endDate||deliveryDay,extra:'min="'+esc(deliveryDay)+'"'+(offer&&offer.endDate!==deliveryDay?' data-edited="1"':'')})}</details>
+ <div class="soft-info"><b>Требования заказчика</b><div style="white-space:pre-wrap">${esc(o.terms||'Не указаны')}</div></div>
+ <label class="d31check"><input type="checkbox" name="acceptTerms" required> Согласен с условиями заказчика</label>
+ <p class="under-note">Экипаж будет в резерве до решения заказчика.</p><p class="d31error" data-bid-error role="alert"></p>
+ <div class="modal-footer"><button type="button" class="btn" data-close>Отмена</button><button class="btn primary" type="submit" ${!hasCrew?'disabled':''}>Отправить заказчику</button></div></form></div></div>`;
 }
-function confirmModal(id){const q=state.offers.find(q=>q.id===id);let o=getOrder(q.orderId);return `<div class="modal-backdrop" data-closebg><div class="modal" role="dialog" aria-modal="true" aria-label="Подтверждение предложения"><div class="modal-header"><div><h3>Подтвердить перевозку?</h3><p>${esc(o.id)} · ${esc(o.from)} → ${esc(o.to)}</p></div><button class="close" data-close aria-label="Закрыть">×</button></div><div class="detail-grid"><div class="detail"><span>Перевозчик</span><b>${esc(q.carrier)}</b></div><div class="detail"><span>Стоимость</span><b>${rub(q.price)}</b></div><div class="detail"><span>Время подачи</span><b>${shortDate31(q.day)} ${esc(q.pickup)}</b></div><div class="detail"><span>Водитель</span><b>${esc(q.driver)}</b></div><div class="detail"><span>Тягач / прицеп</span><b>${esc(q.car)}</b></div></div><p class="strong-note" style="margin-top:18px">Назначение сохраняется в базе. Для опасных грузов оно заблокировано до завершения специальной проверки.</p><div class="modal-footer"><button class="btn" data-close>Назад</button><button class="btn primary" data-confirm="${esc(q.id)}">Подтвердить перевозку</button></div></div></div>`}
+function confirmModal(id){
+ const q=state.offers.find(q=>q.id===id),o=q&&getOrder(q.orderId);
+ if(!o||q.status!=='driver_ok')return '';
+ return dialog29('Подтверждение предложения',`<h3>${esc(o.from)} → ${esc(o.to)}</h3>${offerComparison35(o,q)}
+ <p class="soft-info">После подтверждения рейс появится в графиках заказчика, перевозчика и водителя.</p><p data-bid-error class="d31error" role="alert"></p>`,
+ `<button class="btn" data-open-order="${esc(o.id)}">Назад</button><button class="btn primary" data-confirm="${esc(id)}" data-offer-version="${esc(q.offerVersion)}">Подтвердить перевозку</button>`);
+}
 function noticesModal(){const n=state.notifications||[];return `<div class="modal-backdrop" data-closebg><div class="modal" role="dialog" aria-modal="true" aria-label="Уведомления"><div class="modal-header"><div><h3>Уведомления ${n.filter(x=>!x.read).length?`(${n.filter(x=>!x.read).length} новых)`:''}</h3><p>Запросы, ответы и назначения</p></div><button class="close" data-close>×</button></div>${n.map(x=>`<div class="job"><div class="job-title">${x.read?'':'● '}${esc(x.title)}</div><div class="job-desc">${esc(x.message)}</div><div class="job-actions">${x.orderId?`<button class="btn small" data-notice-order="${esc(x.orderId)}">Открыть заявку</button>`:''}${!x.read?`<button class="btn small" data-read-note="${x.id}">Прочитано</button>`:''}</div></div>`).join('')||'<div class="empty">Новых уведомлений нет</div>'}<div class="modal-footer"><button class="btn" data-close>Закрыть</button></div></div></div>`}
 function passwordModal(){return `<div class="modal-backdrop" data-closebg><div class="modal" role="dialog" aria-modal="true" aria-label="Смена пароля"><div class="modal-header"><div><h3>Сменить пароль</h3><p>Пароль относится только к вашей учётной записи</p></div><button class="close" data-close>×</button></div><form id="changePasswordForm"><div class="field"><label>Текущий пароль</label><input name="current_password" type="password" required autocomplete="current-password"></div><div class="field"><label>Новый пароль (от 14 символов)</label><input name="new_password" type="password" required minlength="14" maxlength="128" autocomplete="new-password"></div><div class="field"><label>Повторите новый пароль</label><input name="confirm_password" type="password" required minlength="14" maxlength="128" autocomplete="new-password"></div><p class="strong-note">После смены пароля все сеансы будут завершены. Войдите заново с новым паролем.</p><div class="modal-footer"><button class="btn" type="button" data-close>Отмена</button><button class="btn primary" type="submit">Сохранить</button></div></form></div></div>`}
 
@@ -151,15 +178,16 @@ async function suggestTariff(){const f=document.getElementById('newForm');if(!f|
 function render(){
  if(!state.user)return;
  const isShipper=state.user.role==='shipper';
- const allowed=isShipper?['overview','table','offers']:[state.user.role];
+ const allowed=isShipper?['overview','table','offers']:state.user.role==='carrier'?['carrier','carrierJournal','carrierPlan']:['driver'];
  if(!allowed.includes(state.view))state.view=allowed[0];
- document.querySelectorAll('#nav [data-view]').forEach(b=>{b.hidden=!allowed.includes(b.dataset.view);b.style.display=b.hidden?'none':'';b.classList.toggle('active',b.dataset.view===state.view)});
- const views={overview,table,offers:allOffers,carrier,driver};
+ document.querySelectorAll('#nav [data-view]').forEach(b=>{b.hidden=!allowed.includes(b.dataset.view);b.style.display=b.hidden?'none':'';b.classList.toggle('active',b.dataset.view===state.view);b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false')});
+ const views={overview,table,offers:allOffers,carrier,carrierJournal:carrierJournal35,carrierPlan:carrierPlan35,driver};
  renderDashboard31((views[state.view]||overview)());
  document.getElementById('nav-count').textContent=state.orders.length;
+ document.getElementById('carrier-inbox-count').textContent=state.user.role==='carrier'?(incoming35().length||''):'';
  const modal=state.modal||'';
- document.getElementById('overlay').innerHTML=modal.startsWith('board:')?modal32():modal==='new'?newModal():modal.startsWith('detail:')?detailsModal(modal.slice(7)):modal.startsWith('bid:')?bidModal(modal.slice(4)):modal.startsWith('confirm:')?confirmModal(modal.slice(8)):modal==='notices'?noticesModal():modal==='signup'?signupModal():modal==='password'?passwordModal():modal==='participants'?participantsModal():modal==='vehicle'?vehicleModal():modal==='invitation'?invitationModal():modal.startsWith('dispatch:')?dispatchDialog():modal==='account'?accountModal29():modal==='recoveryCode'?recoveryCodeModal29():'';
- if(modal.startsWith('bid:'))candidates34(modal.slice(4));
+ document.getElementById('overlay').innerHTML=modal.startsWith('board:')?modal32():modal==='new'?newModal():modal.startsWith('detail:')?detailsModal(modal.slice(7)):modal.startsWith('bid:')?bidModal(...modal.slice(4).split('/')):modal.startsWith('confirm:')?confirmModal(modal.slice(8)):modal==='notices'?noticesModal():modal==='signup'?signupModal():modal==='password'?passwordModal():modal==='participants'?participantsModal():modal==='vehicle'?vehicleModal():modal==='invitation'?invitationModal():modal.startsWith('dispatch:')?dispatchDialog():modal==='account'?accountModal29():modal==='recoveryCode'?recoveryCodeModal29():'';
+ if(modal.startsWith('bid:')&&!modal.includes('/'))candidates34(modal.slice(4));
 }
 function closeModal(){participantRequest31++;state.modal='';if(!state.user){document.getElementById('overlay').innerHTML='';return}render()}
 async function api(path,method='GET',body){
@@ -188,7 +216,7 @@ async function loadState({fromEvent=false,keepModal=false}={}){
 function showLogin(){
  authGeneration++;lastStateRequest++;
  if(eventFeed)eventFeed.close();eventFeed=null;
- Object.assign(state,{user:null,csrf:'',orders:[],offers:[],drivers:[],vehicles:[],notifications:[],focus:'',modal:'',initialized:false,seenNoteId:0,firstNotes:true,soundOn:false,search:'',filter:'all',participants:null});
+ Object.assign(state,{user:null,csrf:'',view:'overview',orders:[],offers:[],drivers:[],vehicles:[],crews:[],notifications:[],focus:'',modal:'',initialized:false,seenNoteId:0,firstNotes:true,soundOn:false,search:'',filter:'all',participants:null});
  document.getElementById('nav-count').textContent='0';
  document.body.classList.add('login-view');
  document.getElementById('overlay').innerHTML='';
@@ -233,12 +261,14 @@ document.addEventListener('click',async e=>{
  }
  if(el.dataset.complete){await api('/api/orders/'+encodeURIComponent(el.dataset.complete)+'/complete','POST');await loadState();toast('Рейс завершён, тариф сохранён в истории');return}
  if(el.dataset.cancelOrder){if(!window.confirm('Отменить эту заявку?'))return;await api('/api/orders/'+encodeURIComponent(el.dataset.cancelOrder)+'/cancel','POST');await loadState();toast('Заявка отменена');return}
- if(el.dataset.rejectQuote){await api('/api/offers/'+Number(el.dataset.rejectQuote.slice(2))+'/reject','POST');await loadState();toast('Предложение отклонено');return}
+ if(el.dataset.rejectQuote){
+   await decideOffer35(el,'reject');return;
+ }
  if(el.dataset.withdrawQuote){await api('/api/offers/'+Number(el.dataset.withdrawQuote.slice(2))+'/withdraw','POST');await loadState();toast('Предложение отозвано');return}
  if(el.dataset.openOrder){state.modal='detail:'+el.dataset.openOrder;render();return}
  if(el.dataset.selectQuote){state.modal='confirm:'+el.dataset.selectQuote;render();return}
- if(el.dataset.confirm){await api('/api/offers/'+Number(el.dataset.confirm.slice(2))+'/accept?accept_proposed_date=true','POST');await loadState();toast('Перевозчик назначен');return}
- if(el.dataset.bid){state.modal='bid:'+el.dataset.bid;render();return}
+ if(el.dataset.confirm){await decideOffer35(el,'accept');return}
+ if(el.dataset.bid){state.modal='bid:'+el.dataset.bid+(el.dataset.reviseBid?'/'+el.dataset.reviseBid:'');render();return}
  if(el.dataset.driverOk||el.dataset.decline){const accepted=!!el.dataset.driverOk,id=(el.dataset.driverOk||el.dataset.decline).slice(2);await api('/api/offers/'+Number(id)+'/driver-response?accepted='+accepted,'POST');await loadState();toast(accepted?'Доступность подтверждена':'Предложение отклонено');return}
  if(el.hasAttribute('data-export')){window.location.href='/api/export.csv';return}
  if(el.hasAttribute('data-refresh')){await loadState();toast('Данные обновлены');return}
@@ -297,8 +327,18 @@ document.addEventListener('submit',async e=>{
    await loadState();state.day=o.date;state.focus=o.id;state.view='overview';render();toast('Заявка создана');return;
  }
  if(form.id==='bidForm'){
-   await api('/api/offers','POST',{order_ref:form.dataset.order,driver_id:Number(d.driver),vehicle_id:Number(form.elements.vehicle.value),day:d.day,pickup:d.pickup,delivery_day:d.deliveryDay,end_date:d.endDate,price:Number(d.price),accept_terms:!!d.acceptTerms});
-   await loadState();toast('Экипаж зарезервирован. Предложение отправлено заказчику');return;
+   const revision=form.dataset.offer;
+   const error=form.querySelector('[data-bid-error]');
+   error.textContent='';
+   try{
+     await api('/api/offers'+(revision?'/'+Number(revision.slice(2)):''),revision?'PUT':'POST',{
+       order_ref:form.dataset.order,driver_id:Number(d.driver),vehicle_id:Number(form.elements.vehicle.value),
+       day:d.day,pickup:d.pickup,delivery_day:d.deliveryDay,end_date:d.endDate,price:Number(d.price),
+       accept_terms:!!d.acceptTerms,expected_offer:form.dataset.version||null
+     });
+   }catch(err){error.textContent=err.message;return}
+   state.view='carrierJournal';setJournalFilter35('all');
+   await loadState();toast('Предложение отправлено заказчику');return;
  }
  }catch(err){const msg=err.message||'Ошибка';if(['loginForm','signupForm'].includes(form.id)){const p=document.getElementById(form.id==='loginForm'?'loginError':'signupError');if(p)p.textContent=msg}else errorToast(err)}finally{delete form.dataset.submitting;if(submit&&submit.isConnected)submit.disabled=false}
 });
