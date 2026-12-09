@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: logistik-40-role-audit
+    runtime: python
+    repo: https://github.com/dema66362-droid/Logistics
+    branch: release-logistik-4-0-1
+    region: frankfurt
+    plan: free
+    autoDeployTrigger: off
+    buildCommand: >-
+      python -m zipfile -e Logistik_4_0_1.zip .logistik-4-0-1 &&
+      python -m pip install -r .logistik-4-0-1/requirements.txt
+    startCommand: cd .logistik-4-0-1 && exec bash start_render.sh
+    healthCheckPath: /health
