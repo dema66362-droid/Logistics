@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: logistik-43
+    runtime: python
+    region: frankfurt
+    plan: free
+    branch: release-logistik-4-3-0
+    autoDeployTrigger: "off"
+    buildCommand: |
+      python - <<'PYCODE'
+      import hashlib,io,os,re,urllib.request as http,zipfile
+      origin=os.environ["LOGISTIK_SNAPSHOT_ORIGIN"]
+      assert re.fullmatch(r"https://[a-z0-9][a-z0-9.-]+\.chatgpt\.site",origin)
+      class RejectRedirect(http.HTTPRedirectHandler):
+          def redirect_request(self,*args,**kwargs):
+              return None
+      request=http.Request(origin+"/api/releases/Logistik_4_4_0.zip",
+          headers={"OAI-Sites-Authorization":"Bearer "+os.environ["LOGISTIK_SNAPSHOT_ACCESS"]})
+      with http.build_opener(RejectRedirect).open(request,timeout=30) as response:
+          archive=response.read(1024*1024)
+      assert hashlib.sha256(archive).hexdigest()=="5dd5684223696018b2a2d63babb200dc52eaf18059ae3f76e1489952073e2f8a"
+      with zipfile.ZipFile(io.BytesIO(archive)) as package:
+          package.extractall("work440")
+      PYCODE
+      python -m pip install -r work440/requirements.txt
+    startCommand: cd work440 && bash start_work.sh
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.14
+      - key: LOGISTIK_PUBLIC_ORIGIN
+        value: https://logistik-43.onrender.com
