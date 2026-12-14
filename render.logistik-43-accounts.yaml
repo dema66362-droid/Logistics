@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: logistik-43-account-maintenance-lzib
+    name: logistik-43-account-maintenance
     runtime: python
     region: frankfurt
     plan: free
