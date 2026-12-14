@@ -14,11 +14,11 @@ services:
       class RejectRedirect(http.HTTPRedirectHandler):
           def redirect_request(self,*args,**kwargs):
               return None
-      request=http.Request(origin+"/api/releases/Logistik_4_4_2.zip",
+      request=http.Request(origin+"/api/releases/Logistik_4_5_0.zip",
           headers={"OAI-Sites-Authorization":"Bearer "+os.environ["LOGISTIK_SNAPSHOT_ACCESS"]})
       with http.build_opener(RejectRedirect).open(request,timeout=30) as response:
           archive=response.read(1024*1024)
-      assert hashlib.sha256(archive).hexdigest()=="5def1ed2ac401442ea15b904b8e000b7e77dbe7369327873574a9f0b15b0b05a"
+      assert hashlib.sha256(archive).hexdigest()=="f4aa2e5c249802056cba2942ec19df166e5e5f9e0d2ade0508abe25359b2d7f7"
       with zipfile.ZipFile(io.BytesIO(archive)) as package:
           package.extractall("work440")
       PYCODE
