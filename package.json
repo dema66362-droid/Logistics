@@ -1,8 +1,7 @@
 {
-  "name": "logistik-pilot",
+  "name": "atmotrade-release",
+  "version": "0.4.2",
   "private": true,
-  "version": "3.1.0",
-  "scripts": {
-    "dev": ".venv/bin/python scripts/dev_server.py"
-  }
+  "engines": {"node": ">=22.13"},
+  "scripts": {"build": "node build.mjs && node --check dist/server/server.cjs", "start":"node dist/server/server.cjs"}
 }
