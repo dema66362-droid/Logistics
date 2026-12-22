@@ -1,6 +1,6 @@
 {
   "name": "atmotrade-release",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "engines": {"node": ">=22.13"},
   "scripts": {"build": "node build.mjs && node --check dist/server/server.cjs", "start":"node dist/server/server.cjs"}
