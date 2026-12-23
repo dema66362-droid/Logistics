@@ -6,11 +6,11 @@ import { createDecipheriv, createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 const pathList = ['server/server.cjs',
   ...['atmo.css','atmo.js','favicon.svg','index.html','manifest.webmanifest'].map(n=>'server/static/'+n)]
-const secret = process.env.ATMO_RELEASE_KEY
-if (!secret || !/^[a-f0-9]{64}$/.test(secret)) throw Error('Missing ATMO_RELEASE_KEY in build environment')
-const file = await readFile('AtmoTrade.release')
+const secret = process.env.ATMO_RELEASE_KEY_091
+if (!secret || !/^[a-f0-9]{64}$/.test(secret)) throw Error('Missing ATMO_RELEASE_KEY_091 in build environment')
+const file = Buffer.concat([await readFile('AtmoTrade.release'),await readFile('AtmoTrade.1.release')])
 const cipher = createDecipheriv('aes-256-gcm',Buffer.from(secret,'hex'),file.subarray(0,12))
-cipher.setAAD(Buffer.from('AtmoTrade-0.9.0'))
+cipher.setAAD(Buffer.from('AtmoTrade-0.9.1'))
 cipher.setAuthTag(file.subarray(12,28))
 const archive = Buffer.concat([cipher.update(file.subarray(28)),cipher.final()])
 const files = JSON.parse(gunzipSync(archive,{maxOutputLength:4000000}).toString('utf8'))
@@ -21,4 +21,5 @@ for(const name of pathList) {
   await mkdir(dirname(dest),{recursive:true})
   await writeFile(dest,data)
 }
-console.log('AtmoTrade 0.9.0: verified '+pathList.length+' files')
+console.log('AtmoTrade 0.9.1: verified '+pathList.length+' files')
+
